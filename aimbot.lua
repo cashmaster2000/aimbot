@@ -1,14 +1,5 @@
--- VOID Aimlock (Roblox Studio LocalScript)
--- For use only in a Roblox experience you own/control.
--- Place in StarterPlayer > StarterPlayerScripts.
---
--- Controls:
---   RightControl: show/hide the panel
---   GUI "AIMLOCK" button: enable/disable camera tracking
---   Right mouse button: optional hold-to-aim (enabled in settings below)
---
--- This is a camera-tracking example for NPC training targets in your own place.
--- It does not move the OS mouse, inject into Roblox, or target other players.
+-- VOID Auto-Aim - DELTA / MOBILE OPTIMIZED
+-- Paste into Delta Executor -> Execute
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -19,15 +10,13 @@ local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local Camera = Workspace.CurrentCamera
 
+-- CONFIGURATION
 local CONFIG = {
-    ToggleKey = Enum.KeyCode.RightControl,
-    HoldToAim = false, -- set true to require holding right mouse button
-    FOVRadius = 140, -- pixels
-    MaxTargetDistance = 1200, -- studs
-    AimPartName = "Head", -- falls back to HumanoidRootPart
-    Smoothness = 0.18, -- 0.01 = slow, 1 = instant
-    TeamCheck = false, -- NPC-only example; player targets are excluded regardless
-    TargetFolderName = "AimTrainingTargets", -- create this Folder in Workspace
+    FOVRadius = 160, -- Pixel radius around center to lock
+    MaxTargetDistance = 1500, -- Max studs away
+    AimPartName = "Head", -- Priority body part
+    Smoothness = 0.12, -- Lower = smoother/slower, Higher = snappier
+    TargetFolderName = "AimTrainingTargets", -- Optional folder name
 }
 
 local COLORS = {
@@ -41,12 +30,12 @@ local COLORS = {
     Red = Color3.fromRGB(255, 100, 120),
 }
 
+-- STATE
 local enabled = false
 local panelVisible = true
-local holdDown = false
 local currentTarget = nil
-local connections = {}
 
+-- HELPER: Create Instance
 local function make(className, properties, parent)
     local object = Instance.new(className)
     for key, value in pairs(properties) do
@@ -56,24 +45,28 @@ local function make(className, properties, parent)
     return object
 end
 
+-- GUI SETUP
 local gui = make("ScreenGui", {
-    Name = "VOIDAimlock",
+    Name = "VOID_AutoAim_Delta",
     ResetOnSpawn = false,
     IgnoreGuiInset = true,
 }, PlayerGui)
 
+-- PANEL
 local panel = make("Frame", {
     Name = "Panel",
-    Size = UDim2.fromOffset(300, 190),
-    Position = UDim2.new(0, 24, 0.5, -95),
+    Size = UDim2.fromOffset(280, 160),
+    Position = UDim2.new(0, 10, 0.5, -80),
     BackgroundColor3 = COLORS.Background,
     BorderSizePixel = 0,
+    AnchorPoint = Vector2.new(0, 0.5),
 }, gui)
 make("UICorner", { CornerRadius = UDim.new(0, 12) }, panel)
 make("UIStroke", { Color = COLORS.Purple, Thickness = 1.5 }, panel)
 
+-- HEADER
 local header = make("Frame", {
-    Size = UDim2.new(1, 0, 0, 48),
+    Size = UDim2.new(1, 0, 0, 36),
     BackgroundColor3 = COLORS.Panel,
     BorderSizePixel = 0,
 }, panel)
@@ -81,239 +74,215 @@ make("UICorner", { CornerRadius = UDim.new(0, 12) }, header)
 
 make("TextLabel", {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(13, 4),
-    Size = UDim2.new(1, -26, 0, 22),
+    Position = UDim2.fromOffset(10, 4),
+    Size = UDim2.new(1, -20, 1, -8),
     Font = Enum.Font.GothamBold,
-    Text = "VOID  /  AIMLOCK",
+    Text = "AUTO AIM [DELTA]",
     TextColor3 = COLORS.Text,
-    TextSize = 16,
+    TextSize = 14,
     TextXAlignment = Enum.TextXAlignment.Left,
 }, header)
 
-make("TextLabel", {
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(14, 26),
-    Size = UDim2.new(1, -28, 0, 15),
-    Font = Enum.Font.Gotham,
-    Text = "NPC TRAINING CAMERA TRACKER",
-    TextColor3 = COLORS.Pink,
-    TextSize = 9,
-    TextXAlignment = Enum.TextXAlignment.Left,
-}, header)
-
+-- STATUS TEXT
 local status = make("TextLabel", {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(14, 58),
-    Size = UDim2.new(1, -28, 0, 20),
+    Position = UDim2.fromOffset(10, 45),
+    Size = UDim2.new(1, -20, 0, 18),
     Font = Enum.Font.GothamSemibold,
-    Text = "STATUS: DISABLED",
+    Text = "STATUS: OFFLINE",
     TextColor3 = COLORS.Muted,
     TextSize = 11,
     TextXAlignment = Enum.TextXAlignment.Left,
 }, panel)
 
+-- TARGET INFO
 local targetLabel = make("TextLabel", {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(14, 80),
-    Size = UDim2.new(1, -28, 0, 18),
+    Position = UDim2.fromOffset(10, 68),
+    Size = UDim2.new(1, -20, 0, 18),
     Font = Enum.Font.Gotham,
-    Text = "TARGET: none",
+    Text = "TARGET: SCANNING...",
     TextColor3 = COLORS.Muted,
-    TextSize = 10,
+    TextSize = 11,
     TextXAlignment = Enum.TextXAlignment.Left,
 }, panel)
 
-local toggleButton = make("TextButton", {
-    Name = "AimToggle",
-    Position = UDim2.fromOffset(14, 108),
-    Size = UDim2.new(1, -28, 0, 38),
+-- CROSSHAIR
+local crosshair = make("Frame", {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Size = UDim2.fromOffset(20, 20),
+    Position = UDim2.fromScale(0.5, 0.5),
     BackgroundColor3 = COLORS.Purple,
+    BackgroundTransparency = 0.5,
     BorderSizePixel = 0,
-    AutoButtonColor = true,
-    Font = Enum.Font.GothamBold,
-    Text = "ENABLE AIMLOCK",
-    TextColor3 = COLORS.Text,
-    TextSize = 12,
+    ZIndex = 10,
+}, gui)
+make("UICorner", { CornerRadius = UDim.new(0, 10) }, crosshair)
+make("Frame", {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Size = UDim2.fromOffset(4, 4),
+    Position = UDim2.fromScale(0.5, 0.5),
+    BackgroundColor3 = COLORS.Pink,
+    BorderSizePixel = 0,
+    ZIndex = 11,
+}, crosshair)
+
+-- TOGGLE BUTTON (The Main Button)
+local btnToggle = make("TextButton", {
+    Position = UDim2.fromOffset(10, 95),
+    Size = UDim2.fromOffset(260, 40),
+    BackgroundColor3 = COLORS.Panel,
+    BorderSizePixel = 0,
+    AutoButtonColor = false,
+    Text = "",
 }, panel)
-make("UICorner", { CornerRadius = UDim.new(0, 7) }, toggleButton)
+make("UICorner", { CornerRadius = UDim.new(0, 8) }, btnToggle)
+make("UIStroke", { Color = COLORS.Purple, Thickness = 1 }, btnToggle)
 
 make("TextLabel", {
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(14, 153),
-    Size = UDim2.new(1, -28, 0, 25),
-    Font = Enum.Font.Gotham,
-    Text = "RightControl: hide/show GUI",
-    TextColor3 = COLORS.Muted,
-    TextSize = 9,
-    TextXAlignment = Enum.TextXAlignment.Left,
+    Size = UDim2.fromScale(1, 1),
+    Font = Enum.Font.GothamBold,
+    Text = "ENABLE AUTO AIM",
+    TextColor3 = COLORS.Text,
+    TextSize = 14,
+    TextXAlignment = Enum.TextXAlignment.Center,
+    TextYAlignment = Enum.TextYAlignment.Center,
+}, btnToggle)
+
+-- CLOSE BUTTON
+local btnClose = make("TextButton", {
+    Position = UDim2.fromScale(1, 0),
+    AnchorPoint = Vector2.new(1, 0),
+    Size = UDim2.fromOffset(36, 36),
+    BackgroundColor3 = COLORS.Panel,
+    BorderSizePixel = 0,
+    Text = "",
 }, panel)
-
--- FOV ring is drawn in screen pixels and follows the current viewport center.
-local fov = make("Frame", {
-    Name = "FOVCircle",
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.fromOffset(CONFIG.FOVRadius * 2, CONFIG.FOVRadius * 2),
+make("UICorner", { CornerRadius = UDim.new(0, 8) }, btnClose)
+make("TextLabel", {
     BackgroundTransparency = 1,
-    Visible = false,
-}, gui)
-make("UICorner", { CornerRadius = UDim.new(1, 0) }, fov)
-make("UIStroke", { Color = COLORS.Pink, Thickness = 1.5, Transparency = 0.1 }, fov)
+    Size = UDim2.fromScale(1, 1),
+    Font = Enum.Font.GothamBold,
+    Text = "✕",
+    TextColor3 = COLORS.Red,
+    TextSize = 18,
+    TextXAlignment = Enum.TextXAlignment.Center,
+    TextYAlignment = Enum.TextYAlignment.Center,
+}, btnClose)
 
-local function getTargetFolder()
-    return Workspace:FindFirstChild(CONFIG.TargetFolderName)
-end
+-- --- LOGIC ---
 
-local function isValidNpc(model)
-    if not model:IsA("Model") then return false end
-    if Players:GetPlayerFromCharacter(model) then return false end
-
-    local humanoid = model:FindFirstChildOfClass("Humanoid")
-    if not humanoid or humanoid.Health <= 0 then return false end
-
-    local part = model:FindFirstChild(CONFIG.AimPartName)
-    if not (part and part:IsA("BasePart")) then
-        part = model:FindFirstChild("HumanoidRootPart")
-    end
-    if not (part and part:IsA("BasePart")) then return false end
-
-    return humanoid, part
-end
-
-local function hasLineOfSight(targetModel, targetPart)
-    local character = LocalPlayer.Character
-    local origin = Camera.CFrame.Position
-    local direction = targetPart.Position - origin
-
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = { character, gui }
-
-    local result = Workspace:Raycast(origin, direction, params)
-    return result == nil or result.Instance:IsDescendantOf(targetModel)
-end
-
-local function chooseTarget()
-    local folder = getTargetFolder()
-    if not folder then return nil end
-
-    local viewport = Camera.ViewportSize
-    local center = Vector2.new(viewport.X / 2, viewport.Y / 2)
-    local bestModel = nil
+local function getTarget()
     local bestPart = nil
-    local bestScore = math.huge
+    local bestDist = math.huge
+    
+    local folder = Workspace:FindFirstChild(CONFIG.TargetFolderName)
+    local candidates = {}
+    
+    if folder then
+        for _, child in ipairs(folder:GetChildren()) do
+            if child:IsA("Model") then table.insert(candidates, child) end
+        end
+    else
+        -- Fallback: Scan all NPCs
+        for _, child in ipairs(Workspace:GetChildren()) do
+            if child:IsA("Model") and child:FindFirstChild("Humanoid") and child ~= LocalPlayer.Character then
+                table.insert(candidates, child)
+            end
+        end
+    end
 
-    for _, model in ipairs(folder:GetChildren()) do
-        local humanoid, part = isValidNpc(model)
-        if humanoid and part then
-            local worldDistance = (part.Position - Camera.CFrame.Position).Magnitude
-            if worldDistance <= CONFIG.MaxTargetDistance then
-                local screenPoint, onScreen = Camera:WorldToViewportPoint(part.Position)
-                if onScreen and screenPoint.Z > 0 then
-                    local screenDistance = (Vector2.new(screenPoint.X, screenPoint.Y) - center).Magnitude
-                    if screenDistance <= CONFIG.FOVRadius and screenDistance < bestScore
-                        and hasLineOfSight(model, part) then
-                        bestScore = screenDistance
-                        bestModel = model
-                        bestPart = part
+    for _, model in ipairs(candidates) do
+        local root = model:FindFirstChild(CONFIG.AimPartName) or model:FindFirstChild("HumanoidRootPart")
+        if root then
+            local screenPos, onScreen = Camera:WorldToViewportPoint(root.Position)
+            if onScreen then
+                local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+                local dist = (center - Vector2.new(screenPos.X, screenPos.Y)).Magnitude
+                
+                if dist < CONFIG.FOVRadius then
+                    local depth = (Camera.CFrame.Position - root.Position).Magnitude
+                    if depth < CONFIG.MaxTargetDistance and depth < bestDist then
+                        bestDist = depth
+                        bestPart = root
                     end
                 end
             end
         end
     end
-
-    if bestModel then
-        return bestModel, bestPart
-    end
-    return nil
+    return bestPart
 end
 
-local function setEnabled(value)
-    enabled = value
-    currentTarget = nil
-    fov.Visible = enabled
-    toggleButton.Text = enabled and "DISABLE AIMLOCK" or "ENABLE AIMLOCK"
-    toggleButton.BackgroundColor3 = enabled and COLORS.Pink or COLORS.Purple
-    status.Text = enabled and "STATUS: ENABLED" or "STATUS: DISABLED"
-    status.TextColor3 = enabled and COLORS.Green or COLORS.Muted
-    if not enabled then
-        targetLabel.Text = "TARGET: none"
+local function updateUI()
+    if enabled then
+        status.Text = "STATUS: ONLINE"
+        status.TextColor3 = COLORS.Green
+        btnToggle.Text = "DISABLE AUTO AIM"
+        btnToggle.BackgroundColor3 = Color3.fromRGB(40, 25, 60) -- Slight highlight
+    else
+        status.Text = "STATUS: OFFLINE"
+        status.TextColor3 = COLORS.Muted
+        btnToggle.Text = "ENABLE AUTO AIM"
+        btnToggle.BackgroundColor3 = COLORS.Panel
     end
 end
 
-toggleButton.Activated:Connect(function()
-    setEnabled(not enabled)
+btnToggle.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        enabled = not enabled
+        updateUI()
+    end
 end)
 
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if input.KeyCode == CONFIG.ToggleKey and not gameProcessed then
+btnClose.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
         panelVisible = not panelVisible
         panel.Visible = panelVisible
-    elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
-        holdDown = true
     end
 end)
 
-UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton2 then
-        holdDown = false
-    end
-end)
-
--- Drag panel by header.
-do
-    local dragging = false
-    local dragStart
-    local startPosition
-    header.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragStart = input.Position
-            startPosition = panel.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    dragging = false
-                end
-            end)
-        end
-    end)
-
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
-            or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - dragStart
-            panel.Position = UDim2.new(
-                startPosition.X.Scale, startPosition.X.Offset + delta.X,
-                startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
-            )
-        end
-    end)
-end
-
-local renderConnection = RunService.RenderStepped:Connect(function()
-    if not enabled then return end
-    if CONFIG.HoldToAim and not holdDown then
-        currentTarget = nil
-        targetLabel.Text = "TARGET: hold right mouse"
-        return
+-- RENDER LOOP
+RunService.RenderStepped:Connect(function()
+    if not enabled or not panelVisible then 
+        crosshair.BackgroundColor3 = COLORS.Purple
+        crosshair.BackgroundTransparency = 0.5
+        return 
     end
 
-    local model, part = chooseTarget()
-    currentTarget = model
-
-    if model and part then
-        targetLabel.Text = "TARGET: " .. model.Name
-        -- Smoothly rotate the camera toward the selected NPC part.
-        local cameraPosition = Camera.CFrame.Position
-        local desired = CFrame.lookAt(cameraPosition, part.Position)
-        local alpha = math.clamp(CONFIG.Smoothness, 0.01, 1)
-        Camera.CFrame = Camera.CFrame:Lerp(desired, alpha)
+    local part = getTarget()
+    
+    if part then
+        currentTarget = part
+        targetLabel.Text = "TARGET: LOCKED"
+        targetLabel.TextColor3 = COLORS.Pink
+        
+        local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+        if onScreen then
+            crosshair.Position = UDim2.fromOffset(screenPos.X, screenPos.Y)
+            crosshair.BackgroundColor3 = COLORS.Pink
+            
+            -- Smooth Camera Look
+            local targetCFrame = CFrame.new(Camera.CFrame.Position, part.Position)
+            Camera.CFrame = Camera.CFrame:Lerp(targetCFrame, CONFIG.Smoothness)
+        end
     else
-        targetLabel.Text = "TARGET: none in FOV"
+        currentTarget = nil
+        targetLabel.Text = "TARGET: SCANNING..."
+        targetLabel.TextColor3 = COLORS.Muted
+        
+        -- Return crosshair to center
+        local cx, cy = crosshair.Position.X.Offset, crosshair.Position.Y.Offset
+        local centerX, centerY = Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2
+        
+        -- Simple lerp back to center
+        crosshair.Position = UDim2.fromOffset(
+            cx + (centerX - cx) * 0.2,
+            cy + (centerY - cy) * 0.2
+        )
+        crosshair.BackgroundColor3 = COLORS.Purple
     end
 end)
 
-gui.Destroying:Connect(function()
-    renderConnection:Disconnect()
-end)
+-- Initial Update
+updateUI()
