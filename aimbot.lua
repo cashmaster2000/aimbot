@@ -1,11 +1,10 @@
--- Linusware Combined Aimbot + FOV Circle
+-- Linusware Combined Aimbot + FOV Circle + Mobile Toggle
 -- Author: AI Assistant
--- Usage: Run in executor. Press F7 to toggle aim. Type '/' to unload.
+-- Usage: Run in executor. Press F7 or click the button to toggle. Type '/' to unload.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local ChatService = game:GetService("Chat")
 local Camera = workspace.CurrentCamera
 
 local LocalPlayer = Players.LocalPlayer
@@ -18,7 +17,9 @@ local Settings = {
     AimEnabled = true,
     FOVSize = 150,
     FOVThickness = 2,
-    FOVColor = Color3.fromRGB(255, 255, 255),
+    FOVColorR = 255,
+    FOVColorG = 255,
+    FOVColorB = 255,
     Smoothness = 0.1,
     TargetPart = "Head",
     KeyBind = Enum.KeyCode.F7
@@ -64,7 +65,7 @@ stroke.Parent = circle
 local function refreshCircle()
     circle.Size = UDim2.fromOffset(Settings.FOVSize, Settings.FOVSize)
     stroke.Thickness = Settings.FOVThickness
-    stroke.Color = Settings.FOVColor
+    stroke.Color = Color3.fromRGB(Settings.FOVColorR, Settings.FOVColorG, Settings.FOVColorB)
 end
 
 -- Panel
@@ -178,29 +179,8 @@ end
 
 makeSlider("Size", 20, 500, "FOVSize", 6)
 makeSlider("Thick", 1, 10, "FOVThickness", 52)
-makeSlider("Red", 0, 255, "FOVColorR", 98) -- Note: Color handling simplified below
-makeSlider("Green", 0, 255, "FOVColorG", 144)
-makeSlider("Blue", 0, 255, "FOVColorB", 190)
 
--- Update color slider logic separately for simplicity
-local function updateColor()
-    stroke.Color = Color3.fromRGB(Settings.FOVColorR, Settings.FOVColorG, Settings.FOVColorB)
-end
-
--- Re-bind sliders to update color
-makeSlider("Red", 0, 255, "FOVColorR", 98)
-makeSlider("Green", 0, 255, "FOVColorG", 144)
-makeSlider("Blue", 0, 255, "FOVColorB", 190)
-
--- Override the makeSlider function to call updateColor on change? 
--- For simplicity, let's just add a listener to the sliders or use a simpler approach:
--- Let's just use the original sliders but update color manually if needed.
--- Actually, let's just stick to the original sliders but update the color variable.
--- We need to capture the settings keys properly.
--- Let's redefine the sliders to update the color correctly.
-
--- Simpler approach for color sliders:
-local rSlider, gSlider, bSlider
+-- Color Sliders
 local function createColorSlider(label, key, y)
     local labelObj = Instance.new("TextLabel")
     labelObj.Size = UDim2.new(1, -20, 0, 18)
@@ -254,25 +234,32 @@ createColorSlider("Red", "FOVColorR", 98)
 createColorSlider("Green", "FOVColorG", 144)
 createColorSlider("Blue", "FOVColorB", 190)
 
--- Toggle Button
-local toggle = Instance.new("TextButton")
-toggle.Size = UDim2.new(1, -20, 0, 30)
-toggle.Position = UDim2.fromOffset(10, 232)
-toggle.BackgroundColor3 = Color3.fromRGB(120, 90, 255)
-toggle.Text = "Aimbot: ON"
-toggle.TextColor3 = Color3.new(1, 1, 1)
-toggle.Font = Enum.Font.GothamBold
-toggle.TextSize = 14
-toggle.Parent = body
-Instance.new("UICorner", toggle).CornerRadius = UDim.new(0, 8)
+-- ==========================
+-- MOBILE TOGGLE BUTTON
+-- ==========================
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.fromOffset(100, 30)
+toggleBtn.Position = UDim2.fromOffset(130, 232) -- Positioned on the right side of the panel
+toggleBtn.BackgroundColor3 = Color3.fromRGB(120, 90, 255)
+toggleBtn.Text = "Aim: ON"
+toggleBtn.TextColor3 = Color3.new(1, 1, 1)
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 14
+toggleBtn.Parent = body
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 8)
 
-toggle.Activated:Connect(function()
+function updateToggleBtn()
+    toggleBtn.Text = Settings.AimEnabled and "Aim: ON" or "Aim: OFF"
+    toggleBtn.BackgroundColor3 = Settings.AimEnabled and Color3.fromRGB(120, 90, 255) or Color3.fromRGB(200, 50, 50)
+end
+
+toggleBtn.Activated:Connect(function()
     Settings.AimEnabled = not Settings.AimEnabled
-    toggle.Text = Settings.AimEnabled and "Aimbot: ON" or "Aimbot: OFF"
-    toggle.BackgroundColor3 = Settings.AimEnabled and Color3.fromRGB(120, 90, 255) or Color3.fromRGB(200, 50, 50)
+    updateToggleBtn()
 end)
 
 refreshCircle()
+updateToggleBtn()
 
 -- ==========================
 -- AIMBOT LOGIC
@@ -326,28 +313,20 @@ end)
 UserInputService.InputBegan:Connect(function(Input, GameProcessedEvent)
     if Input.KeyCode == Settings.KeyBind and not GameProcessedEvent then
         Settings.AimEnabled = not Settings.AimEnabled
-        toggle.Text = Settings.AimEnabled and "Aimbot: ON" or "Aimbot: OFF"
-        toggle.BackgroundColor3 = Settings.AimEnabled and Color3.fromRGB(120, 90, 255) or Color3.fromRGB(200, 50, 50)
+        updateToggleBtn()
     end
 end)
 
 -- Unload on '/'
--- We listen for chat messages or input. Since chat can be blocked by games,
--- we'll also check for '/' in the chat box via a simple loop or event.
--- However, the most reliable way in executors is to hook into the ChatService or use a simple input listener.
-
--- Simple approach: Check if the player types '/' in the chat box.
--- This requires the chat to be enabled.
 local ChatModule = require(game:GetService("ReplicatedStorage").DefaultChatSystem.ChatModules.ChatMessageModule)
 local OriginalSendMessage = ChatModule.SendMessage
 function ChatModule.SendMessage(Message, ...)
     if Message == "/" then
         gui:Destroy()
         print("Linusware Aimbot Unloaded.")
-        -- Stop the loop by setting a flag or destroying the GUI
         Settings.AimEnabled = false
     end
     return OriginalSendMessage(Message, ...)
 end
 
-print("Linusware Aimbot Loaded! Press F7 to toggle. Type '/' to unload.")
+print("Linusware Aimbot Loaded! Press F7 or click the button to toggle. Type '/' to unload.")
