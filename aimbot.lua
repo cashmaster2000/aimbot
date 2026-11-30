@@ -1,332 +1,355 @@
--- Linusware Combined Aimbot + FOV Circle + Mobile Toggle
--- Author: AI Assistant
--- Usage: Run in executor. Press F7 or click the button to toggle. Type '/' to unload.
+
+--[[
+    LINUSWARE FOV CONTROL PANEL v1.0
+    Linux / Sober
+    Theme: Black / Purple / Neon Pink
+
+    Uses verified Drawing API and mouse polling.
+    No standard Roblox GUI properties required.
+]]
 
 local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local Camera = workspace.CurrentCamera
 
-local LocalPlayer = Players.LocalPlayer
-local Mouse = LocalPlayer:GetMouse()
-
--- ==========================
--- SETTINGS
--- ==========================
 local Settings = {
-    AimEnabled = true,
     FOVSize = 150,
-    FOVThickness = 2,
-    FOVColorR = 255,
-    FOVColorG = 255,
-    FOVColorB = 255,
-    Smoothness = 0.1,
-    TargetPart = "Head",
-    KeyBind = Enum.KeyCode.F7
+    Thickness = 2,
+    R = 255,
+    G = 50,
+    B = 200,
+    Enabled = true,
+    Visible = true
 }
 
--- ==========================
--- FOV CIRCLE UI (Your Code)
--- ==========================
-local function getParent()
-    local ok, ui = pcall(function() return gethui and gethui() end)
-    if ok and ui then return ui end
-    ok, ui = pcall(function() return game:GetService("CoreGui") end)
-    if ok and ui then
-        local t = Instance.new("Folder")
-        local writable = pcall(function() t.Parent = ui end)
-        t:Destroy()
-        if writable then return ui end
-    end
-    return LocalPlayer:WaitForChild("PlayerGui")
+local objects = {}
+local connections = {}
+local dragging = false
+local dragOffset = Vector2.new(0, 0)
+local mouseWasDown = false
+local alive = true
+
+local panelPosition = Vector2.new(30, 80)
+local panelSize = Vector2.new(260, 260)
+
+local function track(object)
+    table.insert(objects, object)
+    return object
 end
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "Linusware_Aimbot"
-gui.IgnoreGuiInset = true
-gui.ResetOnSpawn = false
-gui.DisplayOrder = 999
-pcall(function() if syn and syn.protect_gui then syn.protect_gui(gui) end end)
-gui.Parent = getParent()
-
--- Circle
-local circle = Instance.new("Frame")
-circle.AnchorPoint = Vector2.new(0.5, 0.5)
-circle.Position = UDim2.fromScale(0.5, 0.5)
-circle.BackgroundTransparency = 1
-circle.Active = false
-circle.Parent = gui
-Instance.new("UICorner", circle).CornerRadius = UDim.new(1, 0)
-
-local stroke = Instance.new("UIStroke")
-stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-stroke.Parent = circle
-
-local function refreshCircle()
-    circle.Size = UDim2.fromOffset(Settings.FOVSize, Settings.FOVSize)
-    stroke.Thickness = Settings.FOVThickness
-    stroke.Color = Color3.fromRGB(Settings.FOVColorR, Settings.FOVColorG, Settings.FOVColorB)
+local function makeSquare(position, size, color, filled)
+    local obj = track(Drawing.new("Square"))
+    obj.Position = position
+    obj.Size = size
+    obj.Color = color
+    obj.Filled = filled
+    obj.Visible = true
+    return obj
 end
+
+local function makeText(value, position, size, color)
+    local obj = track(Drawing.new("Text"))
+    obj.Text = value
+    obj.Position = position
+    obj.Size = size
+    obj.Color = color
+    obj.Visible = true
+    return obj
+end
+
+local purple = Color3.fromRGB(125, 45, 210)
+local pink = Color3.fromRGB(255, 45, 190)
+local white = Color3.fromRGB(245, 245, 250)
+local gray = Color3.fromRGB(150, 145, 165)
+local black = Color3.fromRGB(15, 12, 22)
+
+-- FOV circle
+local circle = track(Drawing.new("Circle"))
+circle.NumSides = 64
+circle.Filled = false
+circle.Visible = true
 
 -- Panel
-local FULL_H = 290
-local panel = Instance.new("Frame")
-panel.Size = UDim2.fromOffset(240, FULL_H)
-panel.Position = UDim2.fromOffset(20, 60)
-panel.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
-panel.BorderSizePixel = 0
-panel.Active = true
-panel.Parent = gui
-Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 10)
+local background = makeSquare(
+    panelPosition,
+    panelSize,
+    black,
+    true
+)
 
-local titleBar = Instance.new("TextLabel")
-titleBar.Size = UDim2.new(1, -70, 0, 30)
-titleBar.Position = UDim2.fromOffset(10, 0)
-titleBar.BackgroundTransparency = 1
-titleBar.Text = "Linusware Aimbot"
-titleBar.TextColor3 = Color3.new(1, 1, 1)
-titleBar.Font = Enum.Font.GothamBold
-titleBar.TextSize = 14
-titleBar.TextXAlignment = Enum.TextXAlignment.Left
-titleBar.Active = true
-titleBar.Parent = panel
+local border = makeSquare(
+    panelPosition - Vector2.new(2, 2),
+    panelSize + Vector2.new(4, 4),
+    purple,
+    false
+)
 
-local body = Instance.new("Frame")
-body.Size = UDim2.new(1, 0, 1, -30)
-body.Position = UDim2.fromOffset(0, 30)
-body.BackgroundTransparency = 1
-body.Parent = panel
+local header = makeSquare(
+    panelPosition,
+    Vector2.new(panelSize.X, 35),
+    purple,
+    true
+)
 
-local function smallBtn(text, xOff)
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.fromOffset(26, 22)
-    b.Position = UDim2.new(1, xOff, 0, 4)
-    b.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
-    b.Text = text
-    b.TextColor3 = Color3.new(1, 1, 1)
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 14
-    b.Parent = panel
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-    return b
+local title = makeText(
+    "LINUSWARE | FOV CONTROL",
+    panelPosition + Vector2.new(10, 10),
+    16,
+    white
+)
+
+local status = makeText(
+    "FOV: ON",
+    panelPosition + Vector2.new(15, 50),
+    14,
+    pink
+)
+
+local sizeLabel = makeText(
+    "FOV SIZE: 150",
+    panelPosition + Vector2.new(15, 85),
+    14,
+    white
+)
+
+local thicknessLabel = makeText(
+    "THICKNESS: 2",
+    panelPosition + Vector2.new(15, 125),
+    14,
+    white
+)
+
+local colorLabel = makeText(
+    "COLOR: NEON PINK",
+    panelPosition + Vector2.new(15, 165),
+    14,
+    white
+)
+
+local toggleButton = makeSquare(
+    panelPosition + Vector2.new(15, 200),
+    Vector2.new(105, 35),
+    purple,
+    true
+)
+
+local toggleText = makeText(
+    "TOGGLE FOV",
+    panelPosition + Vector2.new(25, 210),
+    14,
+    white
+)
+
+local sizeMinus = makeSquare(
+    panelPosition + Vector2.new(165, 80),
+    Vector2.new(25, 25),
+    purple,
+    true
+)
+
+local sizePlus = makeSquare(
+    panelPosition + Vector2.new(205, 80),
+    Vector2.new(25, 25),
+    purple,
+    true
+)
+
+local minusText = makeText(
+    "-",
+    panelPosition + Vector2.new(173, 82),
+    18,
+    white
+)
+
+local plusText = makeText(
+    "+",
+    panelPosition + Vector2.new(213, 82),
+    18,
+    white
+)
+
+local thickMinus = makeSquare(
+    panelPosition + Vector2.new(165, 120),
+    Vector2.new(25, 25),
+    purple,
+    true
+)
+
+local thickPlus = makeSquare(
+    panelPosition + Vector2.new(205, 120),
+    Vector2.new(25, 25),
+    purple,
+    true
+)
+
+local thickMinusText = makeText(
+    "-",
+    panelPosition + Vector2.new(173, 122),
+    18,
+    white
+)
+
+local thickPlusText = makeText(
+    "+",
+    panelPosition + Vector2.new(213, 122),
+    18,
+    white
+)
+
+local function inside(point, position, size)
+    return point.X >= position.X
+        and point.X <= position.X + size.X
+        and point.Y >= position.Y
+        and point.Y <= position.Y + size.Y
 end
 
-local closeBtn = smallBtn("X", -32)
-local collapseBtn = smallBtn("-", -62)
+local function update()
+    local viewport = workspace.CurrentCamera.ViewportSize
 
-closeBtn.Activated:Connect(function() 
-    gui:Destroy() 
-    Settings.AimEnabled = false 
-end)
+    circle.Position = Vector2.new(
+        viewport.X / 2,
+        viewport.Y / 2
+    )
 
-local collapsed = false
-collapseBtn.Activated:Connect(function()
-    collapsed = not collapsed
-    body.Visible = not collapsed
-    panel.Size = UDim2.fromOffset(240, collapsed and 30 or FULL_H)
-    collapseBtn.Text = collapsed and "+" or "-"
-end)
+    circle.Radius = Settings.FOVSize
+    circle.Thickness = Settings.Thickness
+    circle.Color = Color3.fromRGB(
+        Settings.R,
+        Settings.G,
+        Settings.B
+    )
 
--- Sliders
-local function makeSlider(labelText, min, max, key, y)
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -20, 0, 18)
-    label.Position = UDim2.fromOffset(10, y)
-    label.BackgroundTransparency = 1
-    label.TextColor3 = Color3.fromRGB(220, 220, 230)
-    label.Font = Enum.Font.Gotham
-    label.TextSize = 13
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = body
+    circle.Visible = Settings.Visible
 
-    local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(1, -20, 0, 18)
-    bar.Position = UDim2.fromOffset(10, y + 22)
-    bar.BackgroundColor3 = Color3.fromRGB(55, 55, 65)
-    bar.BorderSizePixel = 0
-    bar.Active = true
-    bar.Parent = body
-    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+    status.Text = Settings.Visible and "FOV: ON" or "FOV: OFF"
+    sizeLabel.Text = "FOV SIZE: " .. Settings.FOVSize
+    thicknessLabel.Text = "THICKNESS: " .. Settings.Thickness
 
-    local fill = Instance.new("Frame")
-    fill.BackgroundColor3 = Color3.fromRGB(120, 90, 255)
-    fill.BorderSizePixel = 0
-    fill.Parent = bar
-    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+    toggleButton.Color = Settings.Visible and purple
+        or Color3.fromRGB(70, 40, 70)
+end
 
-    local function set(v)
-        v = math.clamp(math.floor(v + 0.5), min, max)
-        Settings[key] = v
-        fill.Size = UDim2.fromScale((v - min) / (max - min), 1)
-        label.Text = labelText .. ": " .. v
-        refreshCircle()
+local function movePanel(delta)
+    panelPosition = panelPosition + delta
+
+    background.Position = panelPosition
+    border.Position = panelPosition - Vector2.new(2, 2)
+    header.Position = panelPosition
+
+    title.Position = panelPosition + Vector2.new(10, 10)
+    status.Position = panelPosition + Vector2.new(15, 50)
+    sizeLabel.Position = panelPosition + Vector2.new(15, 85)
+    thicknessLabel.Position = panelPosition + Vector2.new(15, 125)
+    colorLabel.Position = panelPosition + Vector2.new(15, 165)
+
+    toggleButton.Position = panelPosition + Vector2.new(15, 200)
+    toggleText.Position = panelPosition + Vector2.new(25, 210)
+
+    sizeMinus.Position = panelPosition + Vector2.new(165, 80)
+    sizePlus.Position = panelPosition + Vector2.new(205, 80)
+    minusText.Position = panelPosition + Vector2.new(173, 82)
+    plusText.Position = panelPosition + Vector2.new(213, 82)
+
+    thickMinus.Position = panelPosition + Vector2.new(165, 120)
+    thickPlus.Position = panelPosition + Vector2.new(205, 120)
+    thickMinusText.Position = panelPosition + Vector2.new(173, 122)
+    thickPlusText.Position = panelPosition + Vector2.new(213, 122)
+end
+
+local function destroy()
+    if not alive then return end
+    alive = false
+
+    for _, connection in ipairs(connections) do
+        pcall(function()
+            connection:Disconnect()
+        end)
     end
 
-    local function fromInput(i)
-        local a = math.clamp((i.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
-        set(min + (max - min) * a)
+    for _, object in ipairs(objects) do
+        pcall(function()
+            object:Remove()
+        end)
     end
 
-    bar.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            active = fromInput
-            fromInput(input)
+    print("LinusWare FOV Control unloaded.")
+end
+
+local function click(point)
+    if inside(
+        point,
+        panelPosition + Vector2.new(15, 200),
+        Vector2.new(105, 35)
+    ) then
+        Settings.Visible = not Settings.Visible
+
+    elseif inside(
+        point,
+        panelPosition + Vector2.new(165, 80),
+        Vector2.new(25, 25)
+    ) then
+        Settings.FOVSize = math.max(20, Settings.FOVSize - 10)
+
+    elseif inside(
+        point,
+        panelPosition + Vector2.new(205, 80),
+        Vector2.new(25, 25)
+    ) then
+        Settings.FOVSize = math.min(500, Settings.FOVSize + 10)
+
+    elseif inside(
+        point,
+        panelPosition + Vector2.new(165, 120),
+        Vector2.new(25, 25)
+    ) then
+        Settings.Thickness = math.max(1, Settings.Thickness - 1)
+
+    elseif inside(
+        point,
+        panelPosition + Vector2.new(205, 120),
+        Vector2.new(25, 25)
+    ) then
+        Settings.Thickness = math.min(10, Settings.Thickness + 1)
+    end
+
+    update()
+end
+
+connections[#connections + 1] = RunService.RenderStepped:Connect(function()
+    if not alive then return end
+
+    local pressed = UIS:IsMouseButtonPressed(
+        Enum.UserInputType.MouseButton1
+    )
+
+    local mouse = UIS:GetMouseLocation()
+
+    if pressed and not mouseWasDown then
+        if inside(
+            mouse,
+            panelPosition,
+            Vector2.new(panelSize.X, 35)
+        ) then
+            dragging = true
+            dragOffset = mouse - panelPosition
+        else
+            click(mouse)
         end
-    end)
-
-    set(Settings[key])
-end
-
-makeSlider("Size", 20, 500, "FOVSize", 6)
-makeSlider("Thick", 1, 10, "FOVThickness", 52)
-
--- Color Sliders
-local function createColorSlider(label, key, y)
-    local labelObj = Instance.new("TextLabel")
-    labelObj.Size = UDim2.new(1, -20, 0, 18)
-    labelObj.Position = UDim2.fromOffset(10, y)
-    labelObj.BackgroundTransparency = 1
-    labelObj.TextColor3 = Color3.fromRGB(220, 220, 230)
-    labelObj.Font = Enum.Font.Gotham
-    labelObj.TextSize = 13
-    labelObj.TextXAlignment = Enum.TextXAlignment.Left
-    labelObj.Parent = body
-
-    local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(1, -20, 0, 18)
-    bar.Position = UDim2.fromOffset(10, y + 22)
-    bar.BackgroundColor3 = Color3.fromRGB(55, 55, 65)
-    bar.BorderSizePixel = 0
-    bar.Active = true
-    bar.Parent = body
-    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
-
-    local fill = Instance.new("Frame")
-    fill.BackgroundColor3 = Color3.fromRGB(120, 90, 255)
-    fill.BorderSizePixel = 0
-    fill.Parent = bar
-    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
-
-    local function set(v)
-        v = math.clamp(math.floor(v + 0.5), 0, 255)
-        Settings[key] = v
-        fill.Size = UDim2.fromScale(v / 255, 1)
-        labelObj.Text = label .. ": " .. v
-        updateColor()
     end
 
-    local function fromInput(i)
-        local a = math.clamp((i.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
-        set(a * 255)
+    if pressed and dragging then
+        movePanel(mouse - dragOffset - panelPosition)
     end
 
-    bar.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            active = fromInput
-            fromInput(input)
-        end
-    end)
+    if not pressed then
+        dragging = false
+    end
 
-    set(Settings[key])
-end
-
-createColorSlider("Red", "FOVColorR", 98)
-createColorSlider("Green", "FOVColorG", 144)
-createColorSlider("Blue", "FOVColorB", 190)
-
--- ==========================
--- MOBILE TOGGLE BUTTON
--- ==========================
-local toggleBtn = Instance.new("TextButton")
-toggleBtn.Size = UDim2.fromOffset(100, 30)
-toggleBtn.Position = UDim2.fromOffset(130, 232) -- Positioned on the right side of the panel
-toggleBtn.BackgroundColor3 = Color3.fromRGB(120, 90, 255)
-toggleBtn.Text = "Aim: ON"
-toggleBtn.TextColor3 = Color3.new(1, 1, 1)
-toggleBtn.Font = Enum.Font.GothamBold
-toggleBtn.TextSize = 14
-toggleBtn.Parent = body
-Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 8)
-
-function updateToggleBtn()
-    toggleBtn.Text = Settings.AimEnabled and "Aim: ON" or "Aim: OFF"
-    toggleBtn.BackgroundColor3 = Settings.AimEnabled and Color3.fromRGB(120, 90, 255) or Color3.fromRGB(200, 50, 50)
-end
-
-toggleBtn.Activated:Connect(function()
-    Settings.AimEnabled = not Settings.AimEnabled
-    updateToggleBtn()
+    mouseWasDown = pressed
 end)
 
-refreshCircle()
-updateToggleBtn()
+update()
 
--- ==========================
--- AIMBOT LOGIC
--- ==========================
-local function GetDistance(v1, v2)
-    return (v1 - v2).Magnitude
-end
-
-local function IsInFOV(Position)
-    local ScreenPosition = Camera:WorldToScreenPoint(Position)
-    local Center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
-    local Distance = (Center - ScreenPosition).Magnitude
-    
-    return Distance <= Settings.FOVSize, ScreenPosition
-end
-
-RunService.RenderStepped:Connect(function()
-    if not Settings.AimEnabled then return end
-
-    local ClosestTarget = nil
-    local ClosestDistance = math.huge
-    local TargetScreenPos = nil
-
-    for _, Player in ipairs(Players:GetPlayers()) do
-        if Player ~= LocalPlayer and Player.Character and Player.Character:FindFirstChild(Settings.TargetPart) then
-            local Head = Player.Character[Settings.TargetPart]
-            local InFOV, ScreenPos = IsInFOV(Head.Position)
-            
-            if InFOV then
-                if GetDistance(LocalPlayer.Character.Head.Position, Head.Position) < ClosestDistance then
-                    ClosestTarget = Head
-                    ClosestDistance = GetDistance(LocalPlayer.Character.Head.Position, Head.Position)
-                    TargetScreenPos = ScreenPos
-                end
-            end
-        end
-    end
-
-    if ClosestTarget and TargetScreenPos then
-        local CurrentMousePos = UserInputService:GetMouseLocation()
-        local NewX = CurrentMousePos.X + (TargetScreenPos.X - CurrentMousePos.X) * Settings.Smoothness
-        local NewY = CurrentMousePos.Y + (TargetScreenPos.Y - CurrentMousePos.Y) * Settings.Smoothness
-        
-        UserInputService:SetMouseLocation(NewX, NewY)
-    end
-end)
-
--- ==========================
--- KEYBINDS & UNLOAD
--- ==========================
-UserInputService.InputBegan:Connect(function(Input, GameProcessedEvent)
-    if Input.KeyCode == Settings.KeyBind and not GameProcessedEvent then
-        Settings.AimEnabled = not Settings.AimEnabled
-        updateToggleBtn()
-    end
-end)
-
--- Unload on '/'
-local ChatModule = require(game:GetService("ReplicatedStorage").DefaultChatSystem.ChatModules.ChatMessageModule)
-local OriginalSendMessage = ChatModule.SendMessage
-function ChatModule.SendMessage(Message, ...)
-    if Message == "/" then
-        gui:Destroy()
-        print("Linusware Aimbot Unloaded.")
-        Settings.AimEnabled = false
-    end
-    return OriginalSendMessage(Message, ...)
-end
-
-print("Linusware Aimbot Loaded! Press F7 or click the button to toggle. Type '/' to unload.")
+print("LinusWare FOV Control loaded.")
+print("Drag the title bar to move the panel.")
+print("Use the controls to adjust FOV.")
